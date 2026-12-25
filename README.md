@@ -10,6 +10,14 @@ Includes school search, UAI school profiles, education dataset discovery, and co
 
 ## Install
 
+Requires Node.js 20+.
+
+```bash
+claude mcp add french-school-map -- npx -y mcp-french-school-map
+```
+
+From source:
+
 ```bash
 npm install
 npm run build
@@ -24,7 +32,7 @@ npm run dev
   "mcpServers": {
     "french-school-map": {
       "command": "npx",
-      "args": ["mcp-french-school-map"]
+      "args": ["-y", "mcp-french-school-map"]
     }
   }
 }
