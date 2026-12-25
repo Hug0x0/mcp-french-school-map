@@ -1,18 +1,10 @@
 # Publishing
 
-Before publishing:
+Releases are automatic. To publish a new version:
 
-```bash
-npm run build
-npm test
-npm run test:smoke
-npm pack --dry-run
-```
+1. In a pull request, run `npm version X.Y.Z --no-git-tag-version` and set the same version in `server.json` (a test checks it).
+2. Merge it into `main`.
 
-Publish to npm:
+The `Publish` workflow then builds, tests, publishes to npm, updates the MCP Registry and creates the GitHub release. It can be run again safely: it skips what is already published.
 
-```bash
-npm publish --access public
-```
-
-Keep the version identical in `package.json` and `server.json`; a test checks it. Once the version is visible on npm, create the `vX.Y.Z` GitHub release: its tag starts the workflow that updates the MCP Registry entry.
+It uses npm trusted publishing, so there is no npm token to store. The link between npm and `.github/workflows/publish.yml` is set in the package settings on npmjs.com; renaming that file breaks it.
