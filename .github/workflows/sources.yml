@@ -1,0 +1,26 @@
+name: External sources
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.4'
+      - name: Check sources, up to three times
+        run: |
+          for attempt in 1 2 3; do
+            npm run test:smoke && exit 0
+            [ "$attempt" = 3 ] || sleep 120
+          done
+          exit 1
