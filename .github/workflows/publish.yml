@@ -1,0 +1,124 @@
+name: Publish
+
+# Merging a new version number publishes it. Nothing happens when the version is already out.
+on:
+  push:
+    branches: [main]
+    paths: [package.json, server.json, .github/workflows/publish.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      name: ${{ steps.check.outputs.name }}
+      version: ${{ steps.check.outputs.version }}
+      npm: ${{ steps.check.outputs.npm }}
+      registry: ${{ steps.check.outputs.registry }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - name: Check what is already published
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(jq -r .name package.json)
+          version=$(jq -r .version package.json)
+          jq -e --arg n "$name" --arg v "$version" '.version == $v and .packages[0].identifier == $n and .packages[0].version == $v' server.json
+          entry=$(jq -r '.name | @uri' server.json)
+          status() { curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$1"; }
+          state() { case "$1" in 200) echo done ;; 404) echo todo ;; *) echo "Unexpected status $1" >&2; exit 1 ;; esac; }
+          npm=$(state "$(status "https://registry.npmjs.org/$(jq -rn --arg n "$name" '$n | @uri')/$version")")
+          registry=$(state "$(status "https://registry.modelcontextprotocol.io/v0.1/servers/$entry/versions/$version")")
+          release=$(gh release view "v$version" >/dev/null 2>&1 && echo done || echo todo)
+          printf '%s\n' "name=$name" "version=$version" "npm=$npm" "registry=$registry" "release=$release" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.npm == 'todo'
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npm audit --omit=dev --audit-level=high
+          mkdir package-out
+          npm pack --pack-destination package-out
+      - if: steps.check.outputs.npm == 'todo'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package-out/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Kept apart from the build: only this job can publish, and it runs no dependency code.
+  publish:
+    needs: build
+    if: needs.build.outputs.npm == 'todo' || needs.build.outputs.registry == 'todo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NAME: ${{ needs.build.outputs.name }}
+      VERSION: ${{ needs.build.outputs.version }}
+      PUBLISHER_VERSION: v1.8.41
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+      - if: needs.build.outputs.npm == 'todo'
+        uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package-out
+      - name: Publish to npm
+        if: needs.build.outputs.npm == 'todo'
+        run: npm publish ./package-out/*.tgz --access public
+      - name: Wait until npm shows the version
+        run: |
+          for attempt in $(seq 1 60); do
+            npm view "$NAME@$VERSION" version --prefer-online 2>/dev/null | grep -qxF "$VERSION" && exit 0
+            sleep 15
+          done
+          echo 'npm still does not show this version' >&2
+          exit 1
+      - name: Publish to the MCP Registry
+        if: needs.build.outputs.registry == 'todo'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir publisher
+          cd publisher
+          gh release download "$PUBLISHER_VERSION" -R modelcontextprotocol/registry -p mcp-publisher_linux_amd64.tar.gz -p '*_checksums.txt'
+          grep ' mcp-publisher_linux_amd64.tar.gz$' ./*_checksums.txt | sha256sum -c -
+          tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
+          cd ..
+          ./publisher/mcp-publisher login github-oidc
+          ./publisher/mcp-publisher publish
+
+  release:
+    needs: [build, publish]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.publish.result != 'failure' && needs.build.outputs.release == 'todo' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - run: gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
