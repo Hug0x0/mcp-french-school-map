@@ -2,11 +2,22 @@
 
 MCP server for French education data: school directory, geocoded establishments, IPS, Parcoursup and exam dataset discovery.
 
+## What you can ask
+
+- "Which lycées are near 1 rue de la Gare in Annecy, and how do they compare?"
+- "Find public primary schools within 1 km of this address."
+
 ## Tools
 
-Run the MCP and call `french_school_map_get_sources` first to inspect source coverage. This server also exposes domain-specific tools for the topic described above.
+| Tool | What it does |
+|---|---|
+| `french_school_map_find_schools_nearby` | Schools around an address, nearest first, with social index, brevet and baccalaureate results |
+| `french_school_map_compare_schools` | 2 to 8 schools side by side |
+| `french_school_map_search_schools` | Search the national directory by name, commune or type |
+| `french_school_map_get_school_profile` | One school with its results |
+| `french_school_map_search_education_datasets`, `french_school_map_school_context` | Find other education datasets |
 
-Includes school search, UAI school profiles, education dataset discovery, and comparison context helpers.
+No API key is needed. Pass rates alone favour schools with privileged pupils: look at the added value too. Catchment areas are not included.
 
 ## Install
 
@@ -44,6 +55,7 @@ npm run dev
 - Annuaire de l’éducation dataset: https://www.data.gouv.fr/datasets/annuaire-de-leducation
 - Education open-data API listing: https://www.data.gouv.fr/dataservices/api-donnees-ouvertes-de-leducation-nationale
 - data.gouv.fr API: https://doc.data.gouv.fr/api/reference/
+- Géoplateforme geocoding: https://data.geopf.fr/geocodage/
 
 ## Publishing
 

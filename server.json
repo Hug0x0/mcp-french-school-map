@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Hug0x0/mcp-french-school-map",
   "title": "French School Map",
-  "description": "French schools: directory, school profiles and education datasets.",
+  "description": "French schools near an address: compare exam results, added value and social index.",
   "repository": {
     "url": "https://github.com/Hug0x0/mcp-french-school-map",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "mcp-french-school-map",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       }
