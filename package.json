@@ -1,6 +1,7 @@
 {
   "name": "mcp-french-school-map",
   "version": "0.1.0",
+  "mcpName": "io.github.Hug0x0/mcp-french-school-map",
   "description": "MCP server for French education data: school directory, geocoded establishments, IPS, Parcoursup and exam dataset discovery.",
   "type": "module",
   "bin": {
