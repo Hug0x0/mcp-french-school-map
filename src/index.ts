@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
+import { compare, nearby, quote, results, RESULTS_NOTE } from './schools.js';
 
 /** Version from package.json, which npm always ships next to dist/. */
 const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -69,9 +70,9 @@ function textFromHtml(html: string): string {
     .trim();
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
+async function fetchJson<T>(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Accept: 'application/json,*/*',
       'User-Agent': `${CONFIG.name}/${VERSION} (+https://github.com/Hug0x0/${CONFIG.name})`,
@@ -181,7 +182,7 @@ server.tool('french_school_map_search_schools', 'Search the national education d
   limit: z.number().int().min(1).max(100).default(20),
 }, async ({ query, commune, type, limit }) => {
   try {
-    const conditions = [query ? `search('${query.replace(/'/g, "''")}')` : undefined, commune ? `nom_commune = '${commune.replace(/'/g, "''")}'` : undefined, type ? `type_etablissement = '${type.replace(/'/g, "''")}'` : undefined].filter(Boolean).join(' AND ');
+    const conditions = [query ? `search(${quote(query)})` : undefined, commune ? `nom_commune = ${quote(commune)}` : undefined, type ? `type_etablissement = ${quote(type)}` : undefined].filter(Boolean).join(' AND ');
     const data = await odsRecords('https://data.education.gouv.fr', 'fr-en-annuaire-education', { where: conditions, limit });
     return jsonResult({ source: 'data.education.gouv.fr/fr-en-annuaire-education', result: data });
   } catch (error) { return errorResult(error instanceof Error ? error.message : 'Failed to search schools'); }
@@ -191,20 +192,17 @@ server.tool('french_school_map_get_school_profile', 'Fetch one school profile by
   uai: z.string().describe('UAI / identifiant_de_l_etablissement, e.g. 0750659X.'),
 }, async ({ uai }) => {
   try {
-    const escaped = uai.replace(/'/g, "''").toUpperCase();
+    const escaped = uai.trim().toUpperCase();
     const data = await odsRecords('https://data.education.gouv.fr', 'fr-en-annuaire-education', {
-      where: `identifiant_de_l_etablissement = '${escaped}'`,
+      where: `identifiant_de_l_etablissement = ${quote(escaped)}`,
       limit: 1,
     });
     return jsonResult({
       source: 'data.education.gouv.fr/fr-en-annuaire-education',
       uai: escaped,
       result: data,
-      suggested_followups: [
-        `IPS établissement ${escaped}`,
-        `résultats examens ${escaped}`,
-        `Parcoursup ${escaped}`,
-      ],
+      results: (await results([escaped], fetchJson)).byUai.get(escaped),
+      note: RESULTS_NOTE,
     });
   } catch (error) {
     return errorResult(error instanceof Error ? error.message : 'Failed to fetch school profile');
@@ -231,6 +229,26 @@ server.tool('french_school_map_school_context', 'Build a source-oriented school 
   ],
   queries: [`annuaire éducation ${place}`, `IPS collège lycée ${place}`, `Parcoursup ${place}`, `résultats examens ${place}`],
 }));
+
+server.tool('french_school_map_find_schools_nearby', 'Find open schools around an address, nearest first, with social index and exam results (brevet, baccalaureate) and their added value.', {
+  address: z.string().optional().describe('Street address or place name.'),
+  lat: z.number().min(-90).max(90).optional(),
+  lon: z.number().min(-180).max(180).optional(),
+  radius_km: z.number().min(0.1).max(30).default(2),
+  level: z.enum(['primary', 'college', 'lycee']).optional(),
+  sector: z.enum(['public', 'private']).optional(),
+  limit: z.number().int().min(1).max(30).default(10),
+}, async (search) => {
+  try { return jsonResult(await nearby(search, fetchJson)); }
+  catch (error) { return errorResult(error instanceof Error ? error.message : 'Failed to find schools'); }
+});
+
+server.tool('french_school_map_compare_schools', 'Compare 2 to 8 schools side by side by UAI: services, social index, exam results and added value.', {
+  uais: z.array(z.string().regex(/^\d{7}[a-zA-Z]$/)).min(2).max(8).describe('UAI identifiers, from french_school_map_find_schools_nearby or french_school_map_search_schools.'),
+}, async ({ uais }) => {
+  try { return jsonResult(await compare(uais, fetchJson)); }
+  catch (error) { return errorResult(error instanceof Error ? error.message : 'Failed to compare schools'); }
+});
 
 
 async function main(): Promise<void> {
